@@ -928,6 +928,7 @@
     if (!state.dir) $('uvList').innerHTML = '<li>先に「フォルダを開く」でスキンのフォルダを開いてください。</li>';
     tex.forEach((f, i) => { const li = document.createElement('li'); li.textContent = `${i + 1}: ${f.path}`; $('uvList').appendChild(li); });
     $('btnUvExport').disabled = !state.dir || !tex.length;
+    $('btnScanExport').disabled = !state.dir || !tex.length;
     $('uvNote').textContent = '';
     $('dlgUv').showModal();
   }
@@ -979,6 +980,68 @@
       state.showGrid = true; $('chkShowGrid').checked = true; $('btnUv').classList.add('active'); drawOverlay();
     } catch (err) { console.error(err); $('uvNote').textContent = '書き出しに失敗しました: ' + err.message; }
     btn.disabled = false;
+  };
+
+  // ---------------- スキャン用セット（試験） ----------------
+  // ゲームを描画器として使い、画面のピクセル→テクスチャ座標の対応を求めるための縞模様スキン一式。
+  // 00_white / 01_black を基準に、グレイコードの縦縞（u）と横縞（v）を粗い順に並べる。
+  // 同じ視点で順にスクショを撮れば、各ピクセルの白黒からテクスチャ座標を復元できる（解析側は未実装）。
+  const SCAN_BITS = 7;
+  function scanPatterns() {
+    const list = [{ id: '00_white', f: () => 1 }, { id: '01_black', f: () => 0 }];
+    let k = 2;
+    for (let b = 0; b < SCAN_BITS; b++) {
+      for (const axis of ['u', 'v']) {
+        const bit = SCAN_BITS - 1 - b;
+        list.push({ id: String(k++).padStart(2, '0') + '_' + axis + b, axis, bit });
+      }
+    }
+    return list;
+  }
+  function drawScanPattern(w, h, pat) {
+    const img = new Uint8ClampedArray(w * h * 4), levels = 1 << SCAN_BITS;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let on;
+      if (pat.f) on = pat.f();
+      else {
+        const t = pat.axis === 'u' ? Math.floor(x * levels / w) : Math.floor(y * levels / h);
+        const g = t ^ (t >> 1);                          // グレイコード
+        on = (g >> pat.bit) & 1;
+      }
+      const i = (y * w + x) * 4, v = on ? 255 : 0;
+      img[i] = img[i + 1] = img[i + 2] = v; img[i + 3] = 255;
+    }
+    return img;
+  }
+  $('btnScanExport').onclick = async () => {
+    if (!state.dir) return;
+    let dest;
+    try { dest = await window.showDirectoryPicker({ id: 'wt-uvscan', mode: 'readwrite' }); }
+    catch (err) { if (err.name !== 'AbortError') $('uvNote').textContent = '書き出し先を開けませんでした: ' + err.message; return; }
+    if (await dest.isSameEntry(state.dir)) { $('uvNote').textContent = '元のスキンと同じフォルダには書き出せません。'; return; }
+    const count = +$('scanCount').value;
+    const pats = scanPatterns().slice(0, count);
+    const tex = gridTextures();
+    const extra = state.files.filter(f => f.kind === 'blk' || /_n\.[^.]+$/i.test(f.name));
+    $('btnScanExport').disabled = true;
+    try {
+      const sizes = [];
+      for (const f of tex) { const im = C.decodeAny(f.name, await (await f.handle.getFile()).arrayBuffer()); sizes.push({ f, w: im.width, h: im.height, a: im.data }); }
+      for (let p = 0; p < pats.length; p++) {
+        const sub = await dest.getDirectoryHandle('uvscan_' + pats[p].id, { create: true });
+        for (const f of extra) await writeFile(await ensureDir(sub, f.path), f.name, await (await f.handle.getFile()).arrayBuffer());
+        for (const s of sizes) {
+          $('uvNote').textContent = `作成中 ${p + 1}/${pats.length}: uvscan_${pats[p].id} / ${s.f.path}`;
+          await new Promise(r => setTimeout(r, 5));
+          const data = drawScanPattern(s.w, s.h, pats[p]);
+          for (let k = 3; k < data.length; k += 4) data[k] = s.a[k];   // アルファは元のまま
+          const out = { width: s.w, height: s.h, data };
+          await writeFile(await ensureDir(sub, s.f.path), s.f.name, s.f.kind === 'tga' ? C.encodeTGA(out) : C.encodeDDS(out, { format: 'DXT5', mipmaps: true }));
+        }
+      }
+      $('uvNote').textContent = `「${dest.name}」に ${pats.length} 種類の縞模様スキン（uvscan_00〜）を書き出しました。ゲームで同じ視点のまま、番号順に迷彩を切り替えてスクショを撮ってください。`;
+    } catch (err) { console.error(err); $('uvNote').textContent = '書き出しに失敗しました: ' + err.message; }
+    $('btnScanExport').disabled = false;
   };
 
   // ---------------- その他 ----------------

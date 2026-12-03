@@ -177,6 +177,12 @@
     <label>マスの数 <select id="uvGridN"><option value="8">8×8</option><option value="16">16×16</option><option value="24">24×24</option><option value="32">32×32</option></select></label>
     <label class="check"><input type="checkbox" id="chkUvBase" checked> 元の絵を薄く重ねる</label>
     <label class="check"><input type="checkbox" id="chkShowGrid"> 2Dにグリッドを表示</label>
+    <details>
+      <summary>スキャン用セット（試験中）</summary>
+      <p class="note">白・黒と縞模様のスキンを複数書き出します。ゲームで視点を固定したまま順に切り替えてスクショを撮ると、画面の各点がテクスチャのどこに当たるかを計算できる見込みです（解析機能はまだありません。まずは実現できるかの確認用）。書き出し先には UserSkins 内の新しい空フォルダ（例: <code>uvscan</code>）を選んでください。中に uvscan_00_white などのフォルダができます。</p>
+      <label>枚数 <select id="scanCount"><option value="4" selected>4（実現性の確認: 白・黒・縦縞・横縞）</option><option value="16">16（全部）</option></select></label>
+      <button type="button" id="btnScanExport">スキャン用セットを書き出す</button>
+    </details>
     <p class="note">番号とテクスチャの対応:</p>
     <ul id="uvList" class="note"></ul>
     <p class="note" id="uvNote"></p>
