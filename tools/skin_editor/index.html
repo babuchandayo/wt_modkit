@@ -16,6 +16,7 @@
   <button id="btnSave" disabled title="開いたフォルダに保存（Ctrl+S）">保存</button>
   <button id="btnExport" disabled>書き出し</button>
   <button id="btnBlk">blk</button>
+  <button id="btnUv" title="テクスチャのどこが機体のどこに当たるかを調べる">UV確認</button>
   <span class="sep"></span>
   <button id="btnUndo" disabled title="元に戻す（Ctrl+Z）">↶</button>
   <button id="btnRedo" disabled title="やり直し（Ctrl+Y）">↷</button>
@@ -159,6 +160,29 @@
     <menu>
       <button value="cancel">キャンセル</button>
       <button value="ok" class="primary">作成</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="dlgUv">
+  <form method="dialog">
+    <h3>UV確認（どこが機体のどこか調べる）</h3>
+    <p class="note">座標ラベル（例 1-C7）入りのグリッドを、今のスキンと同じファイル名・同じ blk で別フォルダに書き出します。ゲームでその迷彩を選ぶと、機体のどこにどのマスが貼られているかが見えます。元のスキンは変更しません。</p>
+    <ol class="note">
+      <li>UserSkins の中に新しいフォルダ（例: <code>uvcheck</code>）を作る</li>
+      <li>下の「書き出す」でそのフォルダを選ぶ</li>
+      <li>ゲームで「カスタム迷彩リストを更新」して、その迷彩を選ぶ</li>
+      <li>機体に見えた番号を、「2Dにグリッドを表示」をオンにしてここで探す</li>
+    </ol>
+    <label>マスの数 <select id="uvGridN"><option value="8">8×8</option><option value="16">16×16</option><option value="24">24×24</option><option value="32">32×32</option></select></label>
+    <label class="check"><input type="checkbox" id="chkUvBase" checked> 元の絵を薄く重ねる</label>
+    <label class="check"><input type="checkbox" id="chkShowGrid"> 2Dにグリッドを表示</label>
+    <p class="note">番号とテクスチャの対応:</p>
+    <ul id="uvList" class="note"></ul>
+    <p class="note" id="uvNote"></p>
+    <menu>
+      <button value="cancel">閉じる</button>
+      <button type="button" id="btnUvExport" class="primary">書き出す</button>
     </menu>
   </form>
 </dialog>

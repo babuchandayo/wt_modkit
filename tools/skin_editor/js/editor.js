@@ -371,6 +371,7 @@
     if (!overlay || !state.doc) return;
     const x = ctx2d(overlay);
     x.clearRect(0, 0, overlay.width, overlay.height);
+    if (state.showGrid) drawGridGuide(x);
     if (preview) preview(x);
     const l = activeLayer();
     if (state.tool === 'move' && l && l.type === 'image' && l.visible && !state.doc.editAlpha) {
@@ -861,6 +862,125 @@
     } catch (err) { $('blkNote').textContent = '保存に失敗しました: ' + err.message; }
   };
 
+  // ---------------- UV確認用グリッド ----------------
+  // テクスチャ全体を n×n のマスに分け、マスごとに「番号-列行」（例 1-C7）を描く。
+  // これをスキンとしてゲームで表示すれば、テクスチャのどこが機体のどこに貼られるかが分かる。
+  state.gridN = 16; state.showGrid = false;
+  const colName = i => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  function gridTextures() { return state.files.filter(f => (f.kind === 'tga' || f.kind === 'dds') && !/_n\.[^.]+$/i.test(f.name)); }
+  function gridNumberOf(path) { const i = gridTextures().findIndex(f => f.path === path); return i < 0 ? 0 : i + 1; }
+  function cellLabel(num, cx, cy) { return (num ? num + '-' : '') + colName(cx) + (cy + 1); }
+
+  function drawGridImage(x, w, h, n, num, base) {
+    const cw = w / n, ch = h / n;
+    for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) {
+      const hue = (cx * 360 / n + (num - 1) * 47) % 360, light = 32 + (cy % 4) * 9 + ((cx + cy) % 2) * 6;
+      x.fillStyle = `hsl(${hue},70%,${light}%)`;
+      x.fillRect(cx * cw, cy * ch, Math.ceil(cw), Math.ceil(ch));
+    }
+    if (base) { x.globalAlpha = 0.35; x.drawImage(base, 0, 0, w, h); x.globalAlpha = 1; }
+    // マスの線（4マスごとに太く）
+    x.strokeStyle = 'rgba(255,255,255,.85)';
+    for (let i = 0; i <= n; i++) {
+      x.lineWidth = Math.max(1, w / 1024) * (i % 4 === 0 ? 3 : 1);
+      x.beginPath(); x.moveTo(i * cw, 0); x.lineTo(i * cw, h); x.stroke();
+      x.beginPath(); x.moveTo(0, i * ch); x.lineTo(w, i * ch); x.stroke();
+    }
+    // ラベルと上向き矢印（文字の向きで回転・反転も分かる）
+    const fs = Math.max(8, Math.min(cw, ch) * 0.28);
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) {
+      const mx = (cx + 0.5) * cw, my = (cy + 0.5) * ch, t = cellLabel(num, cx, cy);
+      x.font = `bold ${fs}px Arial, sans-serif`;
+      x.lineWidth = fs * 0.18; x.strokeStyle = '#000'; x.strokeText(t, mx, my + fs * 0.15);
+      x.fillStyle = '#fff'; x.fillText(t, mx, my + fs * 0.15);
+      x.beginPath(); x.moveTo(mx, my - fs * 1.05); x.lineTo(mx - fs * 0.3, my - fs * 0.55); x.lineTo(mx + fs * 0.3, my - fs * 0.55); x.closePath();
+      x.fillStyle = '#ffeb3b'; x.fill(); x.lineWidth = fs * 0.06; x.stroke();
+    }
+  }
+
+  // 2D表示に重ねるガイド（線とラベルだけ）
+  function drawGridGuide(x) {
+    const d = state.doc, n = state.gridN, cw = d.width / n, ch = d.height / n, z = state.zoom;
+    const num = d.fileRef ? gridNumberOf(d.fileRef.path) : 0;
+    x.save();
+    x.strokeStyle = 'rgba(255,235,59,.8)';
+    for (let i = 0; i <= n; i++) {
+      x.lineWidth = (i % 4 === 0 ? 2 : 1) / z;
+      x.beginPath(); x.moveTo(i * cw, 0); x.lineTo(i * cw, d.height); x.stroke();
+      x.beginPath(); x.moveTo(0, i * ch); x.lineTo(d.width, i * ch); x.stroke();
+    }
+    const fs = Math.max(10 / z, Math.min(cw, ch) * 0.16);
+    x.font = `bold ${fs}px Arial, sans-serif`; x.textAlign = 'left'; x.textBaseline = 'top';
+    x.lineWidth = fs * 0.2; x.strokeStyle = 'rgba(0,0,0,.8)'; x.fillStyle = '#ffeb3b';
+    for (let cy = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++) {
+      const t = cellLabel(num, cx, cy), px = cx * cw + fs * 0.3, py = cy * ch + fs * 0.3;
+      x.strokeText(t, px, py); x.fillText(t, px, py);
+    }
+    x.restore();
+  }
+
+  function openUvDialog() {
+    $('uvGridN').value = state.gridN;
+    $('chkShowGrid').checked = state.showGrid;
+    const tex = gridTextures();
+    $('uvList').innerHTML = '';
+    if (!state.dir) $('uvList').innerHTML = '<li>先に「フォルダを開く」でスキンのフォルダを開いてください。</li>';
+    tex.forEach((f, i) => { const li = document.createElement('li'); li.textContent = `${i + 1}: ${f.path}`; $('uvList').appendChild(li); });
+    $('btnUvExport').disabled = !state.dir || !tex.length;
+    $('uvNote').textContent = '';
+    $('dlgUv').showModal();
+  }
+  $('btnUv').onclick = openUvDialog;
+  $('uvGridN').onchange = () => { state.gridN = +$('uvGridN').value; drawOverlay(); };
+  $('chkShowGrid').onchange = e => { state.showGrid = e.target.checked; $('btnUv').classList.toggle('active', state.showGrid); drawOverlay(); };
+
+  async function ensureDir(root, relPath) {
+    let dir = root;
+    for (const part of relPath.split('/').slice(0, -1)) if (part) dir = await dir.getDirectoryHandle(part, { create: true });
+    return dir;
+  }
+  $('btnUvExport').onclick = async () => {
+    if (!state.dir) return;
+    let dest;
+    try { dest = await window.showDirectoryPicker({ id: 'wt-uvcheck', mode: 'readwrite' }); }
+    catch (err) { if (err.name !== 'AbortError') $('uvNote').textContent = '書き出し先を開けませんでした: ' + err.message; return; }
+    if (await dest.isSameEntry(state.dir)) { $('uvNote').textContent = '元のスキンと同じフォルダには書き出せません。UserSkins の中に新しいフォルダ（例: uvcheck）を作って選んでください。'; return; }
+    const n = state.gridN, withBase = $('chkUvBase').checked;
+    const tex = gridTextures();
+    const btn = $('btnUvExport'); btn.disabled = true;
+    try {
+      // blk と _n はそのままコピー（blk が参照するファイルがそろうように）
+      for (const f of state.files.filter(f => f.kind === 'blk' || /_n\.[^.]+$/i.test(f.name))) {
+        const dir = await ensureDir(dest, f.path);
+        await writeFile(dir, f.name, await (await f.handle.getFile()).arrayBuffer());
+      }
+      for (let i = 0; i < tex.length; i++) {
+        const f = tex[i];
+        $('uvNote').textContent = `作成中 ${i + 1}/${tex.length}: ${f.path}`;
+        await new Promise(r => setTimeout(r, 10));
+        const src = C.decodeAny(f.name, await (await f.handle.getFile()).arrayBuffer());
+        const c = makeCanvas(src.width, src.height), x = ctx2d(c);
+        let base = null;
+        if (withBase) {
+          base = makeCanvas(src.width, src.height);
+          const id = new ImageData(new Uint8ClampedArray(src.data), src.width, src.height);
+          for (let k = 3; k < id.data.length; k += 4) id.data[k] = 255;
+          ctx2d(base).putImageData(id, 0, 0);
+        }
+        drawGridImage(x, src.width, src.height, n, i + 1, base);
+        const img = x.getImageData(0, 0, src.width, src.height);
+        for (let k = 3; k < img.data.length; k += 4) img.data[k] = src.data[k]; // アルファは元のまま（迷彩・被弾穴の意味を変えない）
+        const out = { width: src.width, height: src.height, data: img.data };
+        const data = f.kind === 'tga' ? C.encodeTGA(out) : C.encodeDDS(out, { format: 'DXT5', mipmaps: true });
+        await writeFile(await ensureDir(dest, f.path), f.name, data);
+      }
+      $('uvNote').textContent = `「${dest.name}」に書き出しました（テクスチャ ${tex.length} 枚）。ゲームで「カスタム迷彩リストを更新」し、この迷彩を選んで見てください。見えた番号（例 1-C7）を、ここの「2Dにグリッドを表示」で探せます。`;
+      state.showGrid = true; $('chkShowGrid').checked = true; $('btnUv').classList.add('active'); drawOverlay();
+    } catch (err) { console.error(err); $('uvNote').textContent = '書き出しに失敗しました: ' + err.message; }
+    btn.disabled = false;
+  };
+
   // ---------------- その他 ----------------
   function updateButtons() {
     const d = state.doc;
@@ -942,5 +1062,5 @@
     relayout() { applyView(); },
     fit() { zoomFit(); },
   };
-  window.WTSkinEditor = { state, flatten, openTextureBuffer, addImageLayer, setTool, setEditAlpha, undo, redo, encodeCurrent, api3d };
+  window.WTSkinEditor = { drawGridImage, state, flatten, openTextureBuffer, addImageLayer, setTool, setEditAlpha, undo, redo, encodeCurrent, api3d };
 })();
