@@ -22,6 +22,8 @@
   <span class="sep"></span>
   <button id="btnZoomFit" title="全体表示">全体</button>
   <button id="btnZoom100" title="等倍">100%</button>
+  <span class="sep"></span>
+  <button id="btn3d" title="3D表示を開く（モデルは自分で用意した OBJ / glTF / FBX）">3D</button>
   <span id="zoomLabel"></span>
   <span id="docInfo"></span>
   <input type="file" id="fileInput" accept=".tga,.dds" hidden>
@@ -59,12 +61,27 @@
       <span class="opt hint" data-for="rect ellipse line">Shift で正方形・正円・45度。</span>
       <span class="opt hint" data-for="hand">ホイールで拡大縮小、ドラッグで移動。</span>
     </div>
+    <div id="work">
     <div id="viewport" tabindex="0">
       <div id="empty">
         <p>ゲーム内で「迷彩サンプル作成」をすると <code>UserSkins</code> にテンプレートができます。</p>
         <p>「フォルダを開く」でそのフォルダを選ぶか、TGA / DDS をここにドロップしてください。</p>
       </div>
       <div id="stage"></div>
+    </div>
+    <div id="view3d" hidden>
+      <div class="bar3d">
+        <button id="btnModel">モデルを開く</button>
+        <button id="btnFit3d" title="モデル全体を表示">全体</button>
+        <label title="glTF 以外で模様が上下逆になるとき"><input type="checkbox" id="chkFlipV"> UV上下反転</label>
+        <label>解像度 <select id="tex3dRes"><option>1024</option><option selected>2048</option><option>4096</option></select></label>
+        <small id="model3dName"></small>
+        <input type="file" id="modelInput" accept=".obj,.glb,.gltf,.fbx,.bin,.png,.jpg,.jpeg" multiple hidden>
+      </div>
+      <div id="view3dCanvas">
+        <div class="hint3d">左ドラッグ: ブラシ / 消しゴムで塗る（モデル外なら回転）・右ドラッグ: 平行移動・ホイール: ズーム・Alt+左: 回転・ダブルクリック: 2D表示をその位置へ</div>
+      </div>
+    </div>
     </div>
     <div id="status"><span id="statusText">準備完了</span><span id="cursorPos"></span></div>
   </section>
@@ -85,6 +102,10 @@
       </div>
       <ul id="layerList"></ul>
       <div id="layerProps" class="props"></div>
+    </section>
+    <section id="mat3dBox" hidden>
+      <h3>3D: 編集中テクスチャを貼る部分</h3>
+      <ul id="mat3dList"></ul>
     </section>
     <section>
       <h3>アルファチャンネル</h3>
@@ -163,5 +184,15 @@
 
 <script src="js/codecs.js"></script>
 <script src="js/editor.js"></script>
+<script src="vendor/three-r147/three.min.js"></script>
+<script src="vendor/three-r147/three-mesh-bvh.umd.js"></script>
+<script src="vendor/three-r147/OrbitControls.js"></script>
+<script src="vendor/three-r147/OBJLoader.js"></script>
+<script src="vendor/three-r147/GLTFLoader.js"></script>
+<script src="vendor/three-r147/fflate.min.js"></script>
+<script src="vendor/three-r147/NURBSUtils.js"></script>
+<script src="vendor/three-r147/NURBSCurve.js"></script>
+<script src="vendor/three-r147/FBXLoader.js"></script>
+<script src="js/view3d.js"></script>
 </body>
 </html>

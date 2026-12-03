@@ -36,7 +36,8 @@ code { background: var(--panel2); padding: 0 4px; border-radius: 3px; }
 #options .hint { color: var(--muted); }
 #options output { min-width: 26px; color: var(--muted); }
 
-#viewport { flex: 1; position: relative; overflow: hidden; outline: none;
+#work { flex: 1; display: flex; min-height: 0; }
+#viewport { flex: 1; min-width: 0; position: relative; overflow: hidden; outline: none;
   background-color: #2a2d31; background-image: linear-gradient(45deg,#24272a 25%,transparent 25%,transparent 75%,#24272a 75%),linear-gradient(45deg,#24272a 25%,transparent 25%,transparent 75%,#24272a 75%);
   background-size: 24px 24px; background-position: 0 0, 12px 12px; }
 #viewport.drop { box-shadow: inset 0 0 0 3px var(--accent); }
@@ -88,3 +89,15 @@ dialog menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; ma
 @media (max-width: 800px) {
   #side { width: 220px; }
 }
+
+#topbar button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+#view3d { flex: 1; display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--line); }
+#view3d[hidden] { display: none; }
+.bar3d { display: flex; gap: 8px; align-items: center; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.bar3d small { color: var(--muted); }
+#view3dCanvas { flex: 1; position: relative; overflow: hidden; min-height: 0; }
+#view3dCanvas canvas { display: block; position: absolute; inset: 0; }
+#view3dCanvas.drop { box-shadow: inset 0 0 0 3px var(--accent); }
+.hint3d { position: absolute; left: 8px; bottom: 6px; right: 8px; color: var(--muted); font-size: 11px; pointer-events: none; z-index: 1; text-shadow: 0 1px 2px #000; }
+#mat3dList { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow-y: auto; }
+#mat3dList li { margin: 2px 0; }

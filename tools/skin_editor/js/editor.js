@@ -13,6 +13,7 @@
     dir: null,          // File System Access のフォルダハンドル
     files: [],          // フォルダ内のファイル { path, name, handle, dirHandle, kind }
     spaceDown: false,
+    rev: 0,             // 見た目が変わるたびに増える（3D表示の更新判定用）
   };
   let layerSeq = 1;
 
@@ -118,6 +119,7 @@
 
   function refreshLayerStyles() {
     const d = state.doc; if (!d) return;
+    state.rev++;
     for (const l of d.layers) {
       l.canvas.style.display = l.visible ? '' : 'none';
       l.canvas.style.opacity = l.opacity;
@@ -164,6 +166,7 @@
     return [l.x + off * Math.sin(a), l.y - off * Math.cos(a)];
   }
   function renderImageLayer(l) {
+    state.rev++;
     const x = ctx2d(l.canvas);
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.clearRect(0, 0, l.canvas.width, l.canvas.height);
@@ -186,12 +189,14 @@
   // ---------------- 履歴 ----------------
   function pushUndo(entry) {
     const d = state.doc;
+    state.rev++;
     d.undo.push(entry); if (d.undo.length > MAX_UNDO) d.undo.shift();
     d.redo = []; d.dirty = true; updateButtons();
   }
   function undo() { const d = state.doc; if (!d || !d.undo.length) return; const e = d.undo.pop(); e.undo(); d.redo.push(e); d.dirty = true; afterHistory(e); }
   function redo() { const d = state.doc; if (!d || !d.redo.length) return; const e = d.redo.pop(); e.redo(); d.undo.push(e); d.dirty = true; afterHistory(e); }
-  function afterHistory(e) { setStatus((e.label || '操作') + ' を' + (state.doc.redo.includes(e) ? '元に戻しました' : 'やり直しました')); rebuildStage(); renderLayerList(); drawOverlay(); updateButtons(); }
+  function afterHistory(e) {
+    state.rev++; setStatus((e.label || '操作') + ' を' + (state.doc.redo.includes(e) ? '元に戻しました' : 'やり直しました')); rebuildStage(); renderLayerList(); drawOverlay(); updateButtons(); }
 
   // ピクセル変更：開始時の全体コピーと終了時の差分矩形だけ保存
   function beginPixelEdit(target) { return { target, before: copyCanvas(target) }; }
@@ -276,6 +281,7 @@
   }
   function stampAt(p) {
     const o = op, s = o.stamp, half = s.width / 2;
+    state.rev++;
     if (o.erase) {
       const x = ctx2d(o.target);
       x.globalCompositeOperation = 'destination-out'; x.globalAlpha = o.opacity;
@@ -611,7 +617,7 @@
     return !state.doc || !state.doc.dirty || window.confirm('「' + state.doc.name + '」の変更が保存されていません。破棄しますか？');
   }
   function loadDoc(doc) {
-    state.doc = doc; op = null; strokeCanvas = null;
+    state.doc = doc; op = null; strokeCanvas = null; state.rev++;
     rebuildStage(); renderLayerList(); zoomFit(); setTool(state.tool);
     $('chkEditAlpha').checked = false;
     const warn = (!isPow2(doc.width) || doc.width !== doc.height) ? '（注意: 正方形かつ2の累乗ではありません）' : '';
@@ -887,5 +893,42 @@
   setTool('brush');
   updateButtons();
   // テスト・デバッグ用
-  window.WTSkinEditor = { state, flatten, openTextureBuffer, addImageLayer, setTool, setEditAlpha, undo, redo, encodeCurrent };
+  // 3D表示から使う口
+  function compositeTo(canvas) {
+    const d = state.doc; if (!d) return;
+    const x = ctx2d(canvas);
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+    x.fillStyle = '#000'; x.fillRect(0, 0, canvas.width, canvas.height);
+    x.imageSmoothingQuality = 'medium';
+    const drawStroke = () => { x.globalCompositeOperation = 'source-over'; x.globalAlpha = +strokeCanvas.style.opacity; x.drawImage(strokeCanvas, 0, 0, canvas.width, canvas.height); };
+    for (const l of d.layers) {
+      if (l.visible) { x.globalAlpha = l.opacity; x.globalCompositeOperation = l.blend; x.drawImage(l.canvas, 0, 0, canvas.width, canvas.height); }
+      if (strokeCanvas && strokeCanvas._after === l.id) drawStroke();
+    }
+    x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  }
+  const api3d = {
+    hasDoc: () => !!state.doc,
+    docSize: () => state.doc ? { w: state.doc.width, h: state.doc.height } : null,
+    docName: () => state.doc ? state.doc.name : '',
+    tool: () => state.tool,
+    brushSize: () => +$('optSize').value,
+    compositeTo,
+    // 3D上のブラシ。座標はテクスチャのピクセル
+    brushBegin(p, erase) { if (!state.doc || op) return false; startBrush(p, erase); return true; },
+    brushStamp(p) { if (op && op.kind === 'brush') { stampAt(p); op.last = p; } },
+    brushLineTo(p) { if (op && op.kind === 'brush') moveBrush(p); },
+    brushEnd() { if (op && op.kind === 'brush') { const o = op; op = null; endBrush(o); } },
+    pick(p) { if (state.doc) pickColor(p); },
+    // 2D表示をこの位置に合わせる
+    centerOn(p) {
+      const r = viewport.getBoundingClientRect();
+      state.panX = r.width / 2 - p.x * state.zoom; state.panY = r.height / 2 - p.y * state.zoom; applyView();
+      drawOverlay(x => { const z = state.zoom; x.save(); x.strokeStyle = '#d9a441'; x.lineWidth = 2 / z; x.beginPath(); x.arc(p.x, p.y, 20 / z, 0, Math.PI * 2); x.moveTo(p.x - 30 / z, p.y); x.lineTo(p.x + 30 / z, p.y); x.moveTo(p.x, p.y - 30 / z); x.lineTo(p.x, p.y + 30 / z); x.stroke(); x.restore(); });
+    },
+    setStatus,
+    relayout() { applyView(); },
+    fit() { zoomFit(); },
+  };
+  window.WTSkinEditor = { state, flatten, openTextureBuffer, addImageLayer, setTool, setEditAlpha, undo, redo, encodeCurrent, api3d };
 })();
