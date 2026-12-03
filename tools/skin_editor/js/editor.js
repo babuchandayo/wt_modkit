@@ -1076,6 +1076,25 @@
 
   setTool('brush');
   updateButtons();
+
+  // ---------------- 初回のご案内 ----------------
+  (function welcome() {
+    let hide = false;
+    try { hide = localStorage.getItem('wtSkinEditor.hideWelcome') === '1'; } catch (e) { /* 保存できない環境では毎回出す */ }
+    const dlg = $('dlgWelcome');
+    const done = () => { try { if ($('wlHide').checked) localStorage.setItem('wtSkinEditor.hideWelcome', '1'); } catch (e) { /* 無視 */ } };
+    dlg.addEventListener('close', done);
+    $('wlOpenFolder').onclick = () => { dlg.close(); $('btnOpenFolder').click(); };
+    $('wlOpenFile').onclick = () => { dlg.close(); $('btnOpenFile').click(); };
+    $('wlOpenModel').onclick = () => {
+      dlg.close();
+      const b3 = $('btn3d');
+      if (b3.disabled) { setStatus('3D表示を使えません（vendor フォルダを確認してください）', true); return; }
+      if ($('view3d').hidden) b3.click();
+      $('btnModel').click();
+    };
+    if (!hide) dlg.showModal();
+  })();
   // テスト・デバッグ用
   // 3D表示から使う口
   function compositeTo(canvas) {

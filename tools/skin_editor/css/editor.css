@@ -104,3 +104,8 @@ dialog menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; ma
 #mat3dList li { margin: 4px 0 8px; }
 #mat3dList .matname { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mat3dList select { width: 100%; margin-top: 2px; font-size: 12px; }
+
+#dlgWelcome { width: 560px; }
+.welcome-steps { padding-left: 20px; margin: 8px 0; }
+.welcome-steps li { margin: 10px 0 14px; }
+.welcome-steps .note { margin: 4px 0 6px; }

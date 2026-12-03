@@ -164,6 +164,29 @@
   </form>
 </dialog>
 
+<dialog id="dlgWelcome">
+  <form method="dialog">
+    <h3>WT スキンエディタ（非公式）</h3>
+    <p class="note">War Thunder のユーザースキンをブラウザで編集するツールです。Gaijin Entertainment とは関係のない非公式ツールです。ファイルはすべてこのPCの中で処理し、どこにも送信しません。</p>
+    <ol class="welcome-steps">
+      <li>
+        <strong>ユーザースキンを読み込む</strong>
+        <p class="note">ゲームのカスタマイズ画面で「User skin」の横の杖のボタン（Create a user skin sample files）を押すと、<code>UserSkins</code> にその車両のひな形ができます。そのフォルダ、または編集したいスキンのフォルダを開いてください。</p>
+        <div class="row"><button type="button" id="wlOpenFolder" class="primary">スキンのフォルダを開く</button><button type="button" id="wlOpenFile">ファイルを1つ開く</button></div>
+      </li>
+      <li>
+        <strong>3Dモデルを読み込む（任意）</strong>
+        <p class="note">車両の3Dモデル（OBJ+MTL / GLB / glTF / FBX）をお持ちなら、読み込むとスキンを自動で貼って、モデルの上で直接塗れます。モデルがなくても、2D編集と「UV確認」は使えます。</p>
+        <div class="row"><button type="button" id="wlOpenModel">3Dモデルを読み込む</button></div>
+      </li>
+    </ol>
+    <label class="check"><input type="checkbox" id="wlHide"> 次回から表示しない</label>
+    <menu>
+      <button value="close">閉じる</button>
+    </menu>
+  </form>
+</dialog>
+
 <dialog id="dlgUv">
   <form method="dialog">
     <h3>UV確認（どこが機体のどこか調べる）</h3>
