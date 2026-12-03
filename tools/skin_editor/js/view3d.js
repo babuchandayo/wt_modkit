@@ -92,6 +92,23 @@
   // materials: { mat, name, orig(Texture|null), texName, assign: 'edit' | 'orig' | 'none' | 'file:<path>' }
   const fileTexCache = new Map();   // path -> Texture（表示専用）
   let lastDocKey = null, lastFolderRev = -1;
+  let blkMap = new Map();          // ゲーム側テクスチャ名（norm済み） -> フォルダ内のファイルパス（blk の from/to から）
+
+  async function loadBlkMap() {
+    blkMap = new Map();
+    const files = E.folderTextures();
+    for (const { path, text } of await E.blkTexts()) {
+      const dir = path.includes('/') ? path.replace(/[^/]*$/, '') : '';
+      const re = /(?:set_tex|replace_tex)\s*\{([^}]*)\}/g; let m;
+      while ((m = re.exec(text))) {
+        const from = /from\s*:\s*t\s*=\s*"([^"]*)"/.exec(m[1]), to = /to\s*:\s*t\s*=\s*"([^"]*)"/.exec(m[1]);
+        if (!from || !to) continue;
+        const target = (dir + to[1].replace(/\\/g, '/')).toLowerCase();
+        const hit = files.find(p => p.toLowerCase() === target);
+        if (hit) blkMap.set(norm(from[1].replace(/\*$/, '')), hit);
+      }
+    }
+  }
 
   const norm = s => (s || '').toLowerCase().replace(/\.[^.\/\\]+$/, '').split(/[\\/]/).pop().replace(/_(c|a|d|diff|diffuse|albedo)$/, '');
 
@@ -158,7 +175,9 @@
       if (onlyUnset && m.assign !== 'none' && m.assign !== 'orig') continue;
       const keys = [norm(m.name), norm(m.texName)].filter(Boolean);
       if (docKey && keys.includes(docKey)) { m.assign = 'edit'; continue; }
-      const hit = files.find(p => keys.includes(norm(p)));
+      const viaBlk = keys.map(k => blkMap.get(k)).find(Boolean);
+      if (viaBlk && docKey && norm(viaBlk) === docKey) { m.assign = 'edit'; continue; }
+      const hit = viaBlk || files.find(p => keys.includes(norm(p)));
       if (hit) { m.assign = 'file:' + hit; continue; }
       if (!onlyUnset) m.assign = m.orig ? 'orig' : 'none';
     }
@@ -170,10 +189,11 @@
     const docFile = E.hasDoc() ? (E.docFile() || E.docName()) : null;
     const fr = E.folderRev();
     if (docFile === lastDocKey && fr === lastFolderRev) return;
-    const prevDoc = lastDocKey;
+    const prevDoc = lastDocKey, prevFolderRev = lastFolderRev;
     lastDocKey = docFile; lastFolderRev = fr;
     if (!materials.length) return;
     fileTexCache.forEach(t => t && t.dispose()); fileTexCache.clear();
+    if (fr !== prevFolderRev) loadBlkMap().then(() => { autoAssign(true); renderMaterialList(); applyMaterials(); });
     for (const m of materials) {
       if (m.assign === 'edit' && prevDoc && prevDoc !== docFile) m.assign = E.folderTextures().includes(prevDoc) ? 'file:' + prevDoc : (m.orig ? 'orig' : 'none');
       if (docFile && m.assign === 'file:' + docFile) m.assign = 'edit';
@@ -199,11 +219,16 @@
         const mat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.0, side: T.DoubleSide });
         const orig = src && src.map ? src.map : null;
         const texName = (src && src.userData && src.userData.texName) || (orig && orig.name ? orig.name : (orig && orig.image && orig.image.src && !orig.image.src.startsWith('blob:') ? orig.image.src.split('/').pop() : ''));
-        const entry = { mat, name: (src && src.name) || ('マテリアル' + (seen.size + 1)), orig, texName, assign: 'none' };
+        const entry = { mat, name: (src && src.name) || ('マテリアル' + (seen.size + 1)), orig, texName, assign: 'none', tris: 0 };
         seen.set(src, entry);
         return mat;
       });
       o.material = Array.isArray(o.material) ? out : out[0];
+      // マテリアルごとのおおよその三角形数（いちばん大きい部分を自動で開くため）
+      const g = o.geometry, total = (g.index ? g.index.count : g.attributes.position.count) / 3;
+      const entries = list.map(src => seen.get(src));
+      if (g.groups && g.groups.length && entries.length > 1) g.groups.forEach(gr => { const e = entries[gr.materialIndex || 0]; if (e) e.tris += gr.count / 3; });
+      else if (entries[0]) entries[0].tris += total;
     });
     materials = [...seen.values()];
     autoAssign(false);
@@ -285,8 +310,14 @@
       }
       let tris = 0; root.traverse(o => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
       let hasUV = false; root.traverse(o => { if (o.isMesh && o.geometry.attributes.uv) hasUV = true; });
+      await loadBlkMap();
       setupModel(root, kind);
       $('model3dName').textContent = main.name;
+      // 編集中のテクスチャがどこにも貼られていなければ、いちばん大きい部分のテクスチャを開いてすぐ塗れるようにする
+      if (!materials.some(m => m.assign === 'edit')) {
+        const cand = materials.filter(m => m.assign.startsWith('file:')).sort((a, b) => b.tris - a.tris)[0];
+        if (cand && await E.openFolderTexture(cand.assign.slice(5))) syncWithEditor();
+      }
       const nEdit = materials.filter(m => m.assign === 'edit').length;
       E.setStatus(`モデルを読み込みました: ${main.name}（${Math.round(tris).toLocaleString()} 三角形、マテリアル ${materials.length}、編集中テクスチャを貼った部分 ${nEdit}）` + (hasUV ? '' : ' ※UVがないため塗れません'), !hasUV);
     } catch (err) {

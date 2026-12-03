@@ -1096,6 +1096,11 @@
     docFile: () => state.doc && state.doc.fileRef ? state.doc.fileRef.path : null,
     folderTextures: () => state.files.filter(f => f.kind === 'tga' || f.kind === 'dds').map(f => f.path),
     folderRev: () => state.folderRev || 0,
+    async blkTexts() {
+      const out = [];
+      for (const f of state.files.filter(x => x.kind === 'blk')) out.push({ path: f.path, text: await (await f.handle.getFile()).text() });
+      return out;
+    },
     async readFolderTexture(path) {
       const f = state.files.find(x => x.path === path); if (!f) return null;
       return C.decodeAny(f.name, await (await f.handle.getFile()).arrayBuffer());
