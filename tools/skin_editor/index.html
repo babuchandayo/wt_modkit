@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WT スキンエディタ</title>
+<link rel="stylesheet" href="css/editor.css">
+</head>
+<body>
+<header id="topbar">
+  <strong class="brand">WT スキンエディタ</strong>
+  <button id="btnOpenFolder" title="UserSkins 内のスキンフォルダを開く（Chrome / Edge）">フォルダを開く</button>
+  <button id="btnOpenFile">ファイルを開く</button>
+  <button id="btnNew">新規</button>
+  <span class="sep"></span>
+  <button id="btnSave" disabled title="開いたフォルダに保存（Ctrl+S）">保存</button>
+  <button id="btnExport" disabled>書き出し</button>
+  <button id="btnBlk">blk</button>
+  <span class="sep"></span>
+  <button id="btnUndo" disabled title="元に戻す（Ctrl+Z）">↶</button>
+  <button id="btnRedo" disabled title="やり直し（Ctrl+Y）">↷</button>
+  <span class="sep"></span>
+  <button id="btnZoomFit" title="全体表示">全体</button>
+  <button id="btnZoom100" title="等倍">100%</button>
+  <span id="zoomLabel"></span>
+  <span id="docInfo"></span>
+  <input type="file" id="fileInput" accept=".tga,.dds" hidden>
+  <input type="file" id="imageInput" accept="image/*,.tga,.dds" hidden>
+</header>
+
+<div id="main">
+  <nav id="tools">
+    <button data-tool="move" title="移動（V）：画像レイヤーは四隅で拡縮、上の丸で回転">✥<span>移動</span></button>
+    <button data-tool="brush" title="ブラシ（B）">🖌<span>ブラシ</span></button>
+    <button data-tool="eraser" title="消しゴム（E）">⌫<span>消しゴム</span></button>
+    <button data-tool="picker" title="スポイト（I）">💧<span>スポイト</span></button>
+    <button data-tool="rect" title="矩形（R）">▭<span>矩形</span></button>
+    <button data-tool="ellipse" title="楕円（O）">◯<span>楕円</span></button>
+    <button data-tool="line" title="直線（L）">╱<span>直線</span></button>
+    <button data-tool="text" title="テキスト（T）：クリックした位置に文字レイヤーを置く">T<span>文字</span></button>
+    <button data-tool="hand" title="手のひら（H / Space）">✋<span>手のひら</span></button>
+  </nav>
+
+  <section id="center">
+    <div id="options">
+      <label class="opt" data-for="brush eraser rect ellipse line text">色 <input type="color" id="optColor" value="#3a4a2a"></label>
+      <label class="opt alpha-only" data-for="brush rect ellipse line">アルファ値 <input type="range" id="optGray" min="0" max="255" value="255"><output id="optGrayOut">255</output></label>
+      <label class="opt" data-for="brush eraser">太さ <input type="range" id="optSize" min="1" max="400" value="40"><output id="optSizeOut">40</output></label>
+      <label class="opt" data-for="brush eraser">硬さ <input type="range" id="optHard" min="0" max="100" value="80"><output id="optHardOut">80</output></label>
+      <label class="opt" data-for="brush eraser rect ellipse line">不透明度 <input type="range" id="optOpacity" min="1" max="100" value="100"><output id="optOpacityOut">100</output></label>
+      <label class="opt" data-for="rect ellipse">塗り <select id="optFill"><option value="fill">塗りつぶし</option><option value="stroke">線のみ</option><option value="both">塗り＋線</option></select></label>
+      <label class="opt" data-for="rect ellipse line">線幅 <input type="number" id="optLineW" min="1" max="500" value="8"></label>
+      <label class="opt" data-for="rect ellipse line">線の色 <input type="color" id="optStroke" value="#000000"></label>
+      <label class="opt" data-for="text">文字 <input type="text" id="optText" value="No.12"></label>
+      <label class="opt" data-for="text">サイズ <input type="number" id="optFontSize" min="4" max="2000" value="120"></label>
+      <label class="opt" data-for="text">フォント <input type="text" id="optFont" value="Impact, Arial Black, sans-serif"></label>
+      <label class="opt" data-for="text">縁取り <input type="number" id="optTextStroke" min="0" max="200" value="0"></label>
+      <span class="opt hint" data-for="move">画像・文字レイヤー：ドラッグで移動、四隅で拡縮、上の丸で回転。ペイントレイヤー：ドラッグで中身を移動。</span>
+      <span class="opt hint" data-for="rect ellipse line">Shift で正方形・正円・45度。</span>
+      <span class="opt hint" data-for="hand">ホイールで拡大縮小、ドラッグで移動。</span>
+    </div>
+    <div id="viewport" tabindex="0">
+      <div id="empty">
+        <p>ゲーム内で「迷彩サンプル作成」をすると <code>UserSkins</code> にテンプレートができます。</p>
+        <p>「フォルダを開く」でそのフォルダを選ぶか、TGA / DDS をここにドロップしてください。</p>
+      </div>
+      <div id="stage"></div>
+    </div>
+    <div id="status"><span id="statusText">準備完了</span><span id="cursorPos"></span></div>
+  </section>
+
+  <aside id="side">
+    <section id="filesPanel" hidden>
+      <h3>フォルダ <small id="folderName"></small></h3>
+      <ul id="fileList"></ul>
+    </section>
+    <section>
+      <h3>レイヤー</h3>
+      <div class="row">
+        <button id="btnAddLayer" title="ペイント用レイヤーを追加">＋ペイント</button>
+        <button id="btnAddImage" title="画像を読み込んでレイヤーにする（貼り付け・ドロップでも可）">＋画像</button>
+        <button id="btnDelLayer" title="選択レイヤーを削除">削除</button>
+        <button id="btnLayerUp" title="上へ">▲</button>
+        <button id="btnLayerDown" title="下へ">▼</button>
+      </div>
+      <ul id="layerList"></ul>
+      <div id="layerProps" class="props"></div>
+    </section>
+    <section>
+      <h3>アルファチャンネル</h3>
+      <label class="check"><input type="checkbox" id="chkEditAlpha"> アルファを編集する（A）</label>
+      <label class="row">表示の濃さ <input type="range" id="alphaViewOpacity" min="10" max="100" value="70"></label>
+      <p class="note">白=255、黒=0。set_tex では白いほど迷彩が透ける、replace_tex では白いほど迷彩が不透明（Wiki記載）。航空機の _c では黒が被弾穴になります。</p>
+      <div class="row"><button id="btnAlphaFill255">全部255</button><button id="btnAlphaFill0">全部0</button></div>
+    </section>
+  </aside>
+</div>
+
+<dialog id="dlgExport">
+  <form method="dialog">
+    <h3 id="dlgExportTitle">書き出し</h3>
+    <label>形式
+      <select id="expFormat">
+        <option value="dds-dxt5">DDS（DXT5、アルファあり・推奨）</option>
+        <option value="dds-dxt1">DDS（DXT1、アルファなし・軽い）</option>
+        <option value="dds-rgba">DDS（非圧縮 RGBA 32bit）</option>
+        <option value="tga">TGA（非圧縮 32bit）</option>
+        <option value="png">PNG（確認用。ゲームでは使えない）</option>
+      </select>
+    </label>
+    <label>ミップマップ
+      <select id="expMips">
+        <option value="all">すべて生成</option>
+        <option value="1">なし（1枚）</option>
+        <option value="3">3段まで</option>
+      </select>
+    </label>
+    <label>ファイル名 <input type="text" id="expName"></label>
+    <p class="note" id="expNote"></p>
+    <menu>
+      <button value="cancel">キャンセル</button>
+      <button value="ok" id="expOk" class="primary">書き出す</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="dlgNew">
+  <form method="dialog">
+    <h3>新規テクスチャ</h3>
+    <label>サイズ
+      <select id="newSize">
+        <option>512</option><option>1024</option><option selected>2048</option><option>4096</option>
+      </select>
+    </label>
+    <label>背景色 <input type="color" id="newColor" value="#808080"></label>
+    <label>名前 <input type="text" id="newName" value="new_texture"></label>
+    <menu>
+      <button value="cancel">キャンセル</button>
+      <button value="ok" class="primary">作成</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="dlgBlk">
+  <form method="dialog">
+    <h3>blk <small id="blkFileName"></small></h3>
+    <div class="row" id="blkPicker"></div>
+    <textarea id="blkText" spellcheck="false" rows="18"></textarea>
+    <details>
+      <summary>ひな形を作る</summary>
+      <div class="row"><label>車両ID <input type="text" id="blkVehicle" placeholder="例: ussr_t_34_85_d_5t"></label></div>
+      <p class="note">フォルダ内（またはこの画面で書き出した）テクスチャから set_tex / replace_tex を並べます。from の名前はゲーム側のテクスチャ名なので、テンプレートに付いてきた blk と見比べて直してください。</p>
+      <button type="button" id="btnBlkGen">ひな形を入れる</button>
+    </details>
+    <p class="note" id="blkNote"></p>
+    <menu>
+      <button value="cancel">閉じる</button>
+      <button type="button" id="btnBlkDownload">ダウンロード</button>
+      <button type="button" id="btnBlkSave" class="primary">フォルダに保存</button>
+    </menu>
+  </form>
+</dialog>
+
+<script src="js/codecs.js"></script>
+<script src="js/editor.js"></script>
+</body>
+</html>
