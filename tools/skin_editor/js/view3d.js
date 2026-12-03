@@ -82,39 +82,105 @@
   function loop() {
     requestAnimationFrame(loop);
     if (panel.hidden) return;
+    syncWithEditor();
     updateTexture(false);
     controls.update();
     renderer.render(scene, camera);
   }
 
-  // ---------------- モデル読み込み ----------------
-  function applyMaterials() {
+  // ---------------- モデル読み込み・マテリアル ----------------
+  // materials: { mat, name, orig(Texture|null), texName, assign: 'edit' | 'orig' | 'none' | 'file:<path>' }
+  const fileTexCache = new Map();   // path -> Texture（表示専用）
+  let lastDocKey = null, lastFolderRev = -1;
+
+  const norm = s => (s || '').toLowerCase().replace(/\.[^.\/\\]+$/, '').split(/[\\/]/).pop().replace(/_(c|a|d|diff|diffuse|albedo)$/, '');
+
+  function rgbaToTexture(img) {
+    // 表示用。アルファは無視して不透明にする（_c のアルファは迷彩・被弾穴用で色ではないため）
+    const max = 2048, k = Math.min(1, max / Math.max(img.width, img.height));
+    const src = document.createElement('canvas'); src.width = img.width; src.height = img.height;
+    const id = new ImageData(new Uint8ClampedArray(img.data), img.width, img.height);
+    for (let i = 3; i < id.data.length; i += 4) id.data[i] = 255;
+    src.getContext('2d').putImageData(id, 0, 0);
+    let c = src;
+    if (k < 1) { c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); }
+    const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.flipY = flipV; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  }
+
+  async function fileTexture(path) {
+    if (fileTexCache.has(path)) return fileTexCache.get(path);
+    const img = await E.readFolderTexture(path);
+    const t = img ? rgbaToTexture(img) : null;
+    fileTexCache.set(path, t);
+    return t;
+  }
+
+  async function applyMaterials() {
+    editedMats.clear();
     for (const m of materials) {
-      const useEdited = m.use && E.hasDoc();
-      m.mat.map = useEdited ? tex : m.orig;
+      let map = null;
+      if (m.assign === 'edit' && E.hasDoc()) { map = tex; editedMats.add(m.mat); }
+      else if (m.assign === 'orig') map = m.orig;
+      else if (m.assign.startsWith('file:')) { try { map = await fileTexture(m.assign.slice(5)); } catch (e) { console.error(e); } }
+      if (map && map !== tex) map.flipY = map.isCanvasTexture || map.isDataTexture ? flipV : map.flipY;
+      if (map) map.needsUpdate = true;
+      m.mat.map = map;
+      m.mat.color.set(map ? 0xffffff : 0x9a9a9a);
       m.mat.needsUpdate = true;
-      if (useEdited) editedMats.add(m.mat); else editedMats.delete(m.mat);
     }
   }
 
   function renderMaterialList() {
     const ul = $('mat3dList'); ul.innerHTML = '';
+    const files = E.folderTextures().filter(p => !/_n\.[^.]+$/i.test(p));
     for (const m of materials) {
       const li = document.createElement('li');
-      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = m.use;
-      cb.onchange = () => { m.use = cb.checked; applyMaterials(); };
-      const lab = document.createElement('label');
-      lab.append(cb, document.createTextNode(' ' + m.name + (m.texName ? '（' + m.texName + '）' : '')));
-      li.appendChild(lab); ul.appendChild(li);
+      const name = document.createElement('div'); name.className = 'matname';
+      name.textContent = m.name + (m.texName ? '（' + m.texName + '）' : '');
+      const sel = document.createElement('select');
+      const opts = [['edit', '編集中のテクスチャ（塗れる）'], ...(m.orig ? [['orig', 'モデル付属のテクスチャ']] : []),
+        ...files.map(p => ['file:' + p, 'フォルダ: ' + p]), ['none', 'なし（グレー）']];
+      for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }
+      if (![...sel.options].some(o => o.value === m.assign)) m.assign = 'none';
+      sel.value = m.assign;
+      sel.onchange = () => { m.assign = sel.value; applyMaterials(); };
+      li.append(name, sel); ul.appendChild(li);
     }
     $('mat3dBox').hidden = materials.length === 0;
   }
 
-  function guessUse(name, texName) {
-    if (!E.hasDoc()) return true;
-    const base = E.docName().replace(/\.[^.]+$/, '').toLowerCase().replace(/_(c|a|n)$/, '');
-    const hay = (name + ' ' + (texName || '')).toLowerCase();
-    return hay.includes(base);
+  // マテリアル名・付属テクスチャ名から、編集中のテクスチャ／フォルダ内のテクスチャを推測して割り当てる
+  function autoAssign(onlyUnset) {
+    const docKey = E.hasDoc() ? norm(E.docFile() || E.docName()) : null;
+    const files = E.folderTextures().filter(p => !/_n\.[^.]+$/i.test(p));
+    for (const m of materials) {
+      if (onlyUnset && m.assign !== 'none' && m.assign !== 'orig') continue;
+      const keys = [norm(m.name), norm(m.texName)].filter(Boolean);
+      if (docKey && keys.includes(docKey)) { m.assign = 'edit'; continue; }
+      const hit = files.find(p => keys.includes(norm(p)));
+      if (hit) { m.assign = 'file:' + hit; continue; }
+      if (!onlyUnset) m.assign = m.orig ? 'orig' : 'none';
+    }
+    if (!onlyUnset && materials.length === 1 && materials[0].assign !== 'edit' && !materials[0].orig) materials[0].assign = 'edit';
+  }
+
+  // 編集中のテクスチャが変わったら、そのファイルを表示していたマテリアルを「編集中」に切り替える
+  function syncWithEditor() {
+    const docFile = E.hasDoc() ? (E.docFile() || E.docName()) : null;
+    const fr = E.folderRev();
+    if (docFile === lastDocKey && fr === lastFolderRev) return;
+    const prevDoc = lastDocKey;
+    lastDocKey = docFile; lastFolderRev = fr;
+    if (!materials.length) return;
+    fileTexCache.forEach(t => t && t.dispose()); fileTexCache.clear();
+    for (const m of materials) {
+      if (m.assign === 'edit' && prevDoc && prevDoc !== docFile) m.assign = E.folderTextures().includes(prevDoc) ? 'file:' + prevDoc : (m.orig ? 'orig' : 'none');
+      if (docFile && m.assign === 'file:' + docFile) m.assign = 'edit';
+    }
+    autoAssign(true);
+    renderMaterialList();
+    applyMaterials();
   }
 
   function setupModel(root, kind) {
@@ -132,17 +198,16 @@
         // 光源の当たり方をそろえるため StandardMaterial に置き換える
         const mat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.0, side: T.DoubleSide });
         const orig = src && src.map ? src.map : null;
-        const texName = orig && orig.name ? orig.name : (orig && orig.image && orig.image.src ? orig.image.src.split('/').pop() : '');
-        const entry = { mat, name: (src && src.name) || ('マテリアル' + (seen.size + 1)), orig, texName, use: false };
+        const texName = (src && src.userData && src.userData.texName) || (orig && orig.name ? orig.name : (orig && orig.image && orig.image.src && !orig.image.src.startsWith('blob:') ? orig.image.src.split('/').pop() : ''));
+        const entry = { mat, name: (src && src.name) || ('マテリアル' + (seen.size + 1)), orig, texName, assign: 'none' };
         seen.set(src, entry);
         return mat;
       });
       o.material = Array.isArray(o.material) ? out : out[0];
     });
     materials = [...seen.values()];
-    // どれも名前で当たらなければ全部に貼る
-    materials.forEach(m => { m.use = guessUse(m.name, m.texName); });
-    if (!materials.some(m => m.use)) materials.forEach(m => { m.use = true; });
+    autoAssign(false);
+    lastDocKey = E.hasDoc() ? (E.docFile() || E.docName()) : null; lastFolderRev = E.folderRev();
     scene.add(root);
     fitCamera();
     renderMaterialList();
@@ -160,12 +225,34 @@
     controls.update();
   }
 
+  // 選んだ画像ファイル（DDS / TGA / PNG / JPG）を Texture にする
+  async function imageFileToTexture(file) {
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (ext === 'dds' || ext === 'tga') return rgbaToTexture(window.WTCodecs.decodeAny(file.name, await file.arrayBuffer()));
+    const bmp = await createImageBitmap(file);
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0);
+    const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.flipY = flipV; return t;
+  }
+
+  // MTL を最小限だけ読む: newmtl と map_Kd（色テクスチャ）
+  function parseMtl(text) {
+    const out = new Map(); let cur = null;
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim(); if (!line || line[0] === '#') continue;
+      const sp = line.indexOf(' '), key = (sp < 0 ? line : line.slice(0, sp)).toLowerCase(), val = sp < 0 ? '' : line.slice(sp + 1).trim();
+      if (key === 'newmtl') { cur = val; out.set(cur, null); }
+      else if (key === 'map_kd' && cur) out.set(cur, val.split(/\s+-\S+\s+\S+\s*/).pop().trim().split(/[\\/]/).pop());
+    }
+    return out;
+  }
+
   async function loadModelFiles(files) {
     if (!renderer) init();
     const list = [...files];
     const main = list.find(f => /\.(glb|gltf|obj|fbx)$/i.test(f.name));
     if (!main) { E.setStatus('OBJ / glTF / GLB / FBX のファイルを選んでください', true); return; }
     // 同時に選んだファイル（.bin や テクスチャ、.mtl）を名前で引けるようにする
+    const byName = new Map(list.map(f => [f.name.toLowerCase(), f]));
     const urls = new Map(list.map(f => [f.name.toLowerCase(), URL.createObjectURL(f)]));
     const manager = new T.LoadingManager();
     manager.setURLModifier(u => { const n = decodeURIComponent(u.split(/[\\/]/).pop()).toLowerCase(); return urls.get(n) || u; });
@@ -180,12 +267,28 @@
         root = new T.FBXLoader(manager).parse(await main.arrayBuffer(), ''); kind = 'fbx';
       } else {
         root = new T.OBJLoader(manager).parse(await main.text()); kind = 'obj';
+        flipV = true;
+        // .mtl があれば、マテリアルごとの色テクスチャ（DDS / TGA も可）を付ける
+        const mtlFile = list.find(f => /\.mtl$/i.test(f.name));
+        if (mtlFile) {
+          const maps = parseMtl(await mtlFile.text());
+          const texCache = new Map();
+          const mats = new Set(); root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m)); });
+          for (const m of mats) {
+            const tn = maps.get(m.name); if (!tn) continue;
+            m.userData.texName = tn;
+            const f = byName.get(tn.toLowerCase()); if (!f) continue;
+            if (!texCache.has(tn)) { try { texCache.set(tn, await imageFileToTexture(f)); } catch (e) { console.warn(e); texCache.set(tn, null); } }
+            m.map = texCache.get(tn);
+          }
+        }
       }
       let tris = 0; root.traverse(o => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
       let hasUV = false; root.traverse(o => { if (o.isMesh && o.geometry.attributes.uv) hasUV = true; });
       setupModel(root, kind);
       $('model3dName').textContent = main.name;
-      E.setStatus(`モデルを読み込みました: ${main.name}（${Math.round(tris).toLocaleString()} 三角形）` + (hasUV ? '' : ' ※UVがないため塗れません'), !hasUV);
+      const nEdit = materials.filter(m => m.assign === 'edit').length;
+      E.setStatus(`モデルを読み込みました: ${main.name}（${Math.round(tris).toLocaleString()} 三角形、マテリアル ${materials.length}、編集中テクスチャを貼った部分 ${nEdit}）` + (hasUV ? '' : ' ※UVがないため塗れません'), !hasUV);
     } catch (err) {
       console.error(err);
       E.setStatus('モデルを読み込めませんでした: ' + err.message, true);
@@ -204,7 +307,7 @@
       if (!h.uv) continue;
       const mats = Array.isArray(h.object.material) ? h.object.material : [h.object.material];
       const mat = h.face && mats[h.face.materialIndex || 0] || mats[0];
-      return { hit: h, paintable: editedMats.has(mat) };
+      return { hit: h, paintable: editedMats.has(mat), entry: materials.find(m => m.mat === mat) };
     }
     return null;
   }
@@ -249,7 +352,7 @@
       if (tool === 'picker') { E.pick(uvToPx(res.hit.uv)); stop(e); return; }
       if (tool === 'move' || tool === 'hand') { E.centerOn(uvToPx(res.hit.uv)); return; }
       if (tool !== 'brush' && tool !== 'eraser') { E.centerOn(uvToPx(res.hit.uv)); E.setStatus('3D上で使えるのはブラシ・消しゴム・スポイトです。クリックした位置を2D表示に合わせました'); return; }
-      if (!res.paintable) { E.setStatus('この部分には編集中のテクスチャが貼られていません（右のマテリアル一覧で選べます）', true); stop(e); return; }
+      if (!res.paintable) { E.setStatus(res.entry && res.entry.assign.startsWith('file:') ? 'この部分は「' + res.entry.assign.slice(5) + '」です。ダブルクリックで開くと塗れます' : 'この部分には編集中のテクスチャが貼られていません（右の一覧で割り当てられます）', true); stop(e); return; }
       const p = uvToPx(res.hit.uv);
       if (!E.brushBegin(p, tool === 'eraser')) return;
       painting = { lastPx: p, lastX: e.clientX, lastY: e.clientY, size: E.brushSize() };
@@ -280,7 +383,16 @@
     el.addEventListener('pointerup', end, true);
     el.addEventListener('pointercancel', end, true);
     el.addEventListener('pointerleave', () => { if (!painting) cursor.visible = false; });
-    el.addEventListener('dblclick', e => { const res = hitAt(e); if (res) E.centerOn(uvToPx(res.hit.uv)); });
+    el.addEventListener('dblclick', async e => {
+      const res = hitAt(e); if (!res) return;
+      const p = uvToPx(res.hit.uv);
+      if (res.entry && res.entry.assign.startsWith('file:')) {
+        // フォルダのテクスチャが貼られた部分なら、それを開いて編集できるようにする
+        if (await E.openFolderTexture(res.entry.assign.slice(5))) { syncWithEditor(); E.centerOn(p); }
+        return;
+      }
+      E.centerOn(p);
+    });
   }
   function stop(e) { e.stopPropagation(); e.preventDefault(); }
 
@@ -295,7 +407,7 @@
   };
   $('btnModel').onclick = () => $('modelInput').click();
   $('modelInput').onchange = e => { const fs = e.target.files; if (fs.length) loadModelFiles(fs); e.target.value = ''; };
-  $('chkFlipV').onchange = e => { flipV = !e.target.checked; updateTexture(true); };
+  $('chkFlipV').onchange = e => { flipV = !e.target.checked; updateTexture(true); applyMaterials(); };
   $('tex3dRes').onchange = () => updateTexture(true);
   $('btnFit3d').onclick = fitCamera;
   host.addEventListener('dragover', e => { e.preventDefault(); host.classList.add('drop'); });

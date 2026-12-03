@@ -691,6 +691,7 @@
   async function refreshFolder() {
     if (!state.dir) return;
     state.files = (await scanDir(state.dir, '', 0, [])).sort((a, b) => a.path.localeCompare(b.path));
+    state.folderRev = (state.folderRev || 0) + 1;
     renderFileList();
   }
   function renderFileList() {
@@ -909,6 +910,17 @@
   }
   const api3d = {
     hasDoc: () => !!state.doc,
+    docFile: () => state.doc && state.doc.fileRef ? state.doc.fileRef.path : null,
+    folderTextures: () => state.files.filter(f => f.kind === 'tga' || f.kind === 'dds').map(f => f.path),
+    folderRev: () => state.folderRev || 0,
+    async readFolderTexture(path) {
+      const f = state.files.find(x => x.path === path); if (!f) return null;
+      return C.decodeAny(f.name, await (await f.handle.getFile()).arrayBuffer());
+    },
+    async openFolderTexture(path) {
+      const f = state.files.find(x => x.path === path); if (!f || !confirmDiscard()) return false;
+      await openTextureBuffer(f.name, await (await f.handle.getFile()).arrayBuffer(), f); return true;
+    },
     docSize: () => state.doc ? { w: state.doc.width, h: state.doc.height } : null,
     docName: () => state.doc ? state.doc.name : '',
     tool: () => state.tool,

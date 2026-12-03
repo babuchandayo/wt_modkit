@@ -76,7 +76,7 @@
         <label title="glTF 以外で模様が上下逆になるとき"><input type="checkbox" id="chkFlipV"> UV上下反転</label>
         <label>解像度 <select id="tex3dRes"><option>1024</option><option selected>2048</option><option>4096</option></select></label>
         <small id="model3dName"></small>
-        <input type="file" id="modelInput" accept=".obj,.glb,.gltf,.fbx,.bin,.png,.jpg,.jpeg" multiple hidden>
+        <input type="file" id="modelInput" accept=".obj,.mtl,.glb,.gltf,.fbx,.bin,.png,.jpg,.jpeg,.dds,.tga" multiple hidden>
       </div>
       <div id="view3dCanvas">
         <div class="hint3d">左ドラッグ: ブラシ / 消しゴムで塗る（モデル外なら回転）・右ドラッグ: 平行移動・ホイール: ズーム・Alt+左: 回転・ダブルクリック: 2D表示をその位置へ</div>
@@ -104,7 +104,8 @@
       <div id="layerProps" class="props"></div>
     </section>
     <section id="mat3dBox" hidden>
-      <h3>3D: 編集中テクスチャを貼る部分</h3>
+      <h3>3D: マテリアルとテクスチャ</h3>
+      <p class="note">塗れるのは「編集中のテクスチャ」を割り当てた部分だけ。フォルダのテクスチャが貼られた部分はダブルクリックで開けます。</p>
       <ul id="mat3dList"></ul>
     </section>
     <section>

@@ -100,4 +100,7 @@ dialog menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; ma
 #view3dCanvas.drop { box-shadow: inset 0 0 0 3px var(--accent); }
 .hint3d { position: absolute; left: 8px; bottom: 6px; right: 8px; color: var(--muted); font-size: 11px; pointer-events: none; z-index: 1; text-shadow: 0 1px 2px #000; }
 #mat3dList { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow-y: auto; }
-#mat3dList li { margin: 2px 0; }
+#mat3dList { max-height: 260px; }
+#mat3dList li { margin: 4px 0 8px; }
+#mat3dList .matname { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mat3dList select { width: 100%; margin-top: 2px; font-size: 12px; }
