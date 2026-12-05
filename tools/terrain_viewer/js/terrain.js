@@ -11,7 +11,7 @@
     hRange: [0, 0],
     img: null,         // 表示用（データ解像度）の canvas
     zoom: 1, panX: 0, panY: 0,
-    picking: false, pts: [],
+    picking: false, pts: [], cropping: false, cropRect: null, full: null,
     three: null,
   };
 
@@ -173,6 +173,12 @@
       ctx.font = 'bold 13px system-ui';
       sp.forEach((p, i) => { ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, Math.PI * 2); ctx.fill(); ctx.fillText(i ? 'B' : 'A', p[0] + 6, p[1] - 6); });
     }
+    if (st.cropRect) {
+      const [a, b] = st.cropRect.map(toScreen);
+      ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = '#fff';
+      ctx.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+      ctx.setLineDash([]);
+    }
   }
   function fit() {
     if (!st.img) return;
@@ -202,6 +208,12 @@
   let drag = null;
   cv.addEventListener('pointerdown', (e) => {
     if (!st.img) return;
+    if (st.cropping) {
+      const p = toImg(e.offsetX, e.offsetY);
+      st.cropRect = [p, p];
+      cv.setPointerCapture(e.pointerId);
+      return;
+    }
     if (st.picking) {
       const p = toImg(e.offsetX, e.offsetY);
       if (st.pts.length >= 2) st.pts = [];
@@ -215,13 +227,17 @@
   });
   cv.addEventListener('pointermove', (e) => {
     if (drag) { st.panX = drag.px + e.clientX - drag.x; st.panY = drag.py + e.clientY - drag.y; draw(); }
+    if (st.cropping && st.cropRect) { st.cropRect[1] = toImg(e.offsetX, e.offsetY); draw(); }
     if (!st.H) return;
     const [ix, iy] = toImg(e.offsetX, e.offsetY), hv = heightAtImg(ix, iy);
     if (hv !== hv) { $('cursor').textContent = ''; return; }
     const [wx, wz] = worldOf(ix, iy);
     $('cursor').textContent = `高さ ${hv.toFixed(1)} m　X ${wx.toFixed(0)}　Z ${wz.toFixed(0)}`;
   });
-  cv.addEventListener('pointerup', () => { drag = null; });
+  cv.addEventListener('pointerup', () => {
+    drag = null;
+    if (st.cropping && st.cropRect) { const r = st.cropRect; st.cropRect = null; setCropping(false); cropTo(r); }
+  });
   cv.addEventListener('pointerleave', () => { $('cursor').textContent = ''; });
   cv.addEventListener('wheel', (e) => {
     if (!st.img) return;
@@ -233,9 +249,47 @@
   }, { passive: false });
   window.addEventListener('resize', () => { draw(); if (st.pts.length === 2) drawProfile(); });
 
+  // ---------- 範囲の切り出し ----------
+  function setCropping(on) {
+    st.cropping = on;
+    if (on) setPicking(false);
+    $('btnCrop').classList.toggle('active', on);
+    $('viewport').classList.toggle('picking', on);
+    draw();
+  }
+  // r = 表示画像上の2点。値（換算前）を切り出し、原点をずらす。換算の設定はそのまま
+  function cropTo(r) {
+    const { width: w, height: h, values, normalized } = st.src, flip = $('flipY').checked, cell = settings().cell;
+    const c0 = Math.max(0, Math.floor(Math.min(r[0][0], r[1][0]))), c1 = Math.min(w, Math.ceil(Math.max(r[0][0], r[1][0])));
+    const r0 = Math.max(0, Math.floor(Math.min(r[0][1], r[1][1]))), r1 = Math.min(h, Math.ceil(Math.max(r[0][1], r[1][1])));
+    if (c1 - c0 < 4 || r1 - r0 < 4) { draw(); return; }
+    const y0 = flip ? h - r1 : r0, y1 = flip ? h - r0 : r1;   // データ行の範囲 [y0, y1)
+    const nw = c1 - c0, nh = y1 - y0, out = new Float32Array(nw * nh);
+    for (let y = 0; y < nh; y++) out.set(values.subarray((y0 + y) * w + c0, (y0 + y) * w + c1), y * nw);
+    if (!st.full) st.full = { src: st.src, origin: st.origin };
+    st.origin = [st.origin[0] + c0 * cell, st.origin[1] + y0 * cell];
+    st.src = { width: nw, height: nh, values: out, normalized };
+    afterSrcChange(`切り出し ${nw}×${nh}（${fmt(nw * cell)}×${fmt(nh * cell)} m）`);
+  }
+  function uncrop() {
+    if (!st.full) return;
+    st.src = st.full.src; st.origin = st.full.origin; st.full = null;
+    afterSrcChange('全体');
+  }
+  function afterSrcChange(label) {
+    st.pts = []; $('profileBox').hidden = true;
+    $('btnUncrop').hidden = !st.full;
+    $('contourStep').value = 0;
+    buildHeights(); autoRange();
+    setInfo(`${st.name}　${label}　${fmt(st.hRange[0])}〜${fmt(st.hRange[1])} m`);
+    render(); fit();
+    if (st.three && !$('view3d').hidden) build3d(true);
+  }
+
   // ---------- 断面図 ----------
   function setPicking(on) {
     st.picking = on;
+    if (on && st.cropping) { st.cropping = false; $('btnCrop').classList.remove('active'); }
     $('btnProfile').classList.toggle('active', on);
     $('viewport').classList.toggle('picking', on);
     if (on) st.pts = [];
@@ -360,6 +414,7 @@
 
   function loadData(src, name, meta, hint) {
     st.src = src; st.name = name; st.pts = []; $('profileBox').hidden = true;
+    st.full = null; $('btnUncrop').hidden = true;
     $('hOffset').value = meta.offset; $('hScale').value = meta.scale; $('cellSize').value = meta.cellSize;
     $('zeroIsHole').checked = !!meta.zeroIsHole;
     st.origin = meta.origin || [0, 0];
@@ -438,6 +493,8 @@
   $('fileInput').onchange = (e) => { if (e.target.files.length) openFiles(e.target.files); e.target.value = ''; };
   $('btnDemo').onclick = demo;
   $('btnFit').onclick = fit;
+  $('btnCrop').onclick = () => { if (st.H) setCropping(!st.cropping); };
+  $('btnUncrop').onclick = uncrop;
   $('btnProfile').onclick = () => { if (st.H) setPicking(!st.picking); };
   $('btnProfileClose').onclick = () => { $('profileBox').hidden = true; st.pts = []; draw(); };
   $('btn3d').onclick = open3d;
